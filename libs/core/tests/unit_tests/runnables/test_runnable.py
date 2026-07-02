@@ -5376,6 +5376,47 @@ async def test_runnable_lambda_context_config_async() -> None:
     assert [(r.outputs or {})["output"] for r in tracer.runs[1].child_runs] == [1, 2, 3]
 
 
+def test_chain_accepts_config_arg_sync() -> None:
+    """Regression test for https://github.com/langchain-ai/langchain/issues/32223.
+
+    `@chain` must accept a two-argument `(input, config)` callable at both
+    runtime and type-check time, mirroring what `RunnableLambda` already
+    accepts.
+    """
+
+    @chain
+    def upper_if_configured(value: str, config: RunnableConfig) -> str:
+        if (config.get("configurable") or {}).get("upper_case", False):
+            return value.upper()
+        return value
+
+    assert upper_if_configured.invoke("hello") == "hello"
+    assert (
+        upper_if_configured.invoke(
+            "hello", config={"configurable": {"upper_case": True}}
+        )
+        == "HELLO"
+    )
+
+
+async def test_chain_accepts_config_arg_async() -> None:
+    """Same as the sync test but for `async` functions."""
+
+    @chain
+    async def upper_if_configured(value: str, config: RunnableConfig) -> str:
+        if (config.get("configurable") or {}).get("upper_case", False):
+            return value.upper()
+        return value
+
+    assert await upper_if_configured.ainvoke("hello") == "hello"
+    assert (
+        await upper_if_configured.ainvoke(
+            "hello", config={"configurable": {"upper_case": True}}
+        )
+        == "HELLO"
+    )
+
+
 async def test_runnable_gen_transform() -> None:
     """Test that a generator can be used as a runnable."""
 
