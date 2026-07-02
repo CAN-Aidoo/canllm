@@ -11,6 +11,7 @@ from typing import TypedDict as TypingTypedDict
 import pytest
 from pydantic import BaseModel as BaseModelV2Maybe  # pydantic: ignore
 from pydantic import Field as FieldV2Maybe  # pydantic: ignore
+from typing_extensions import NotRequired, Required
 from typing_extensions import TypedDict as ExtensionsTypedDict
 
 try:
@@ -1051,6 +1052,54 @@ def test__convert_typed_dict_to_openai_function_fail(typed_dict: type) -> None:
     # Error should be raised since we're using v1 code path here
     with pytest.raises(TypeError):
         _convert_typed_dict_to_openai_function(Tool)
+
+
+@pytest.mark.parametrize("typed_dict", [ExtensionsTypedDict, TypingTypedDict])
+def test__convert_typed_dict_with_not_required_from_typing_extensions(
+    typed_dict: type,
+) -> None:
+    """Regression test for https://github.com/langchain-ai/langchain/issues/34085.
+
+    `NotRequired[T]` / `Required[T]` only accept a single type argument, so the
+    generic subscript fallback used to raise `TypeError` when it re-subscripted
+    them with a tuple of unwrapped inner types.
+    """
+
+    class Tool(typed_dict):  # type: ignore[misc]
+        required_field: Required[str]
+        optional_field: NotRequired[str]
+        nested_optional: NotRequired[list[int]]
+
+    result = _convert_typed_dict_to_openai_function(Tool)
+    props = result["parameters"]["properties"]
+    assert props["required_field"] == {"type": "string"}
+    assert props["optional_field"] == {"type": "string"}
+    assert props["nested_optional"] == {
+        "type": "array",
+        "items": {"type": "integer"},
+    }
+
+
+@pytest.mark.skipif(
+    not hasattr(typing, "NotRequired"),
+    reason="typing.NotRequired requires Python 3.11+",
+)
+@pytest.mark.parametrize("typed_dict", [ExtensionsTypedDict, TypingTypedDict])
+def test__convert_typed_dict_with_not_required_from_typing(
+    typed_dict: type,
+) -> None:
+    """Same as above, but using `typing.NotRequired` / `typing.Required` on 3.11+."""
+    not_required = typing.NotRequired  # type: ignore[attr-defined]
+    required = typing.Required  # type: ignore[attr-defined]
+
+    class Tool(typed_dict):  # type: ignore[misc]
+        required_field: required[str]
+        optional_field: not_required[int]
+
+    result = _convert_typed_dict_to_openai_function(Tool)
+    props = result["parameters"]["properties"]
+    assert props["required_field"] == {"type": "string"}
+    assert props["optional_field"] == {"type": "integer"}
 
 
 def test_convert_union_type() -> None:

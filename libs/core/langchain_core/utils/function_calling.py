@@ -263,6 +263,20 @@ def _convert_any_typed_dicts_to_pydantic(
         return visited[type_]
     if depth >= _MAX_TYPED_DICT_RECURSION:
         return type_
+    # Unwrap `NotRequired[T]` / `Required[T]` markers. They carry no meaning for
+    # the generated Pydantic model and, unlike other generic aliases, only
+    # accept a single type argument — so the fallback path below (which
+    # re-subscripts with a tuple) raises `TypeError` on them.
+    _not_required_or_required = {
+        typing_extensions.NotRequired,
+        typing_extensions.Required,
+        getattr(typing, "NotRequired", None),
+        getattr(typing, "Required", None),
+    } - {None}
+    if get_origin(type_) in _not_required_or_required:
+        return _convert_any_typed_dicts_to_pydantic(
+            get_args(type_)[0], depth=depth + 1, visited=visited
+        )
     if is_typeddict(type_):
         typed_dict = type_
         docstring = inspect.getdoc(typed_dict)
